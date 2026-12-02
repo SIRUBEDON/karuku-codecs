@@ -35,4 +35,4 @@ LGPL では、ライブラリのソースに加えて「ビルドに使ったス
   上の公式配布物と `sources.lock.json` の取得元から同じものが得られます。
 - このリポジトリのスクリプト類の利用条件は設定していません（LGPL の対応物として公開しているものです）。各ライブラリはそれぞれのライセンスに従います。
 
-問い合わせ：https://odaibako.net/u/qxoiUioxp
+問い合わせ：https://forms.gle/mTjaNyUZi484GjbA8
