@@ -101,7 +101,7 @@ bash scripts/codecs/build-audio-library.sh /d/codec-build /d/emsdk
 bash scripts/codecs/build-ffmpeg.sh /d/codec-build /d/emsdk audio
 ```
 
-完成後はprepare-notices.mjs→update-manifest.mjs→package-sources.mjs→prepare-codecs.mjsを実行します。
+完成後はprepare-notices.mjs→update-manifest.mjs→package-sources.mjs→prepare-codecs.mjsを実行します（上流のソースが手元に無いときは package-sources.mjs に `--reuse-upstream`。下の「公開ソースZIP」の段落）。
 `npm test` の audio-wasm.test.mjsは配布する実WASMで9形式の入力・MP3とVorbisの相互変換・低ビットレートとモノラルを確認します。
 
 画像用の `image.c` はFSを持たず、RGBA・WebP・deflateを扱います。
@@ -129,6 +129,9 @@ Windowsの実ビルドはPythonのpipでCMake/Ninjaを作業ディレクトリ�
 作業ディレクトリの `avif-build-options.json` に実構成を記録します。Cの変更だけなら `--link-only 1` で既にビルドしたライブラリを使えます。
 完成後はprepare-notices.mjs→update-manifest.mjs→package-sources.mjs→prepare-codecs.mjsも実行し、バイナリと公開ソースを一致させてください。
 公開ソースZIPは[Workers Static Assetsの1ファイル25MiB制限](https://developers.cloudflare.com/workers/platform/limits/#static-assets)に合わせて2本に分けます。
+上流のソース（FFmpeg・LAME・Ogg・Vorbis・zlib など）が手元に無いときは `node scripts/codecs/package-sources.mjs --reuse-upstream` を使います。
+今の2本のZIPから `upstream/*` をバイトのまま（無圧縮で）取り出し、`sources.lock.json` と照らし合わせ（固定したコミットとアーカイブが決まった名前で正しいZIPにあり、余分が無く、アーカイブはsha256が一致）、それ以外は通常と同じく作業ツリーから作り直します。
+`--out DIR` を付けると `codecs/` ではなくそこに書きます（どちらのやり方でも）。同じツリーからは毎回同じバイト列のZIPになります（ディレクトリの並びを整え、エントリの時刻を固定）。
 
 ## 配布物とソース
 

@@ -86,12 +86,12 @@
     "image": {
       "files": {
         "image-core.js": {
-          "bytes": 13221,
-          "sha256": "eaa6d9d6f54369679c0a28aba26c4e0ea38929eaa2c74f52bf50f4a3c310d7dd"
+          "bytes": 15247,
+          "sha256": "e815fce200ef5b245bea5e8ead247ca5e3a48838ad58986f147f46ebaa263b75"
         },
         "image-core.wasm": {
-          "bytes": 706584,
-          "sha256": "2bff764109969fa44f474f071242575aa9e2bff06d51603bb09ae03ab17f6e44"
+          "bytes": 735303,
+          "sha256": "698bf1283fb12ed2716b3e2726209f6da06cf1f493c87209909fe3c0233fcffd"
         }
       },
       "initialMemoryBytes": 16777216,

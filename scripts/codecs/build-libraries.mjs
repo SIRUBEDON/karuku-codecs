@@ -11,23 +11,31 @@ const mode = args.mode || 'image';
 if (!['image', 'st', 'mt'].includes(mode)) throw new Error('mode must be image, st or mt');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sources = join(work, 'sources');
-const prefix = join(work, mode === 'mt' ? 'prefix-mt' : 'prefix-st');
+// Lab only: --cflags "<flags>" replaces '-O3 -flto -msimd128 -msse2' (-DNDEBUG and -pthread stay) for the compile and
+// link steps, e.g. --cflags "-O3 -flto -msimd128 -msse2 -msse4.1". The value must not start with "--". It needs --out
+// (the distributed codecs/image is never built with lab flags) and keeps its objects and libraries in a directory of
+// its own, so the shared cache of the default build is never mixed with them. Without the option nothing changes.
+const labFlags = args.cflags === undefined ? null : args.cflags.trim().split(/\s+/).filter(Boolean);
+if (labFlags && (!labFlags.length || !args.out || mode !== 'image')) throw new Error('--cflags needs a value, --out and --mode image');
+const labTag = labFlags ? `-lab-${createHash('sha256').update(JSON.stringify(labFlags)).digest('hex').slice(0, 12)}` : '';
+const prefix = join(work, (mode === 'mt' ? 'prefix-mt' : 'prefix-st') + labTag);
 const python = process.platform === 'win32' ? join(sdk, 'python/3.13.3_64bit/python.exe') : 'python3';
 const emscripten = join(sdk, 'upstream/emscripten');
 const env = { ...process.env, EM_CONFIG: join(sdk, '.emscripten'), EM_CACHE: join(emscripten, 'cache') };
-const flags = ['-O3', '-flto', '-msimd128', '-msse2', '-DNDEBUG', ...(mode === 'mt' ? ['-pthread'] : [])];
+const flags = [...(labFlags || ['-O3', '-flto', '-msimd128', '-msse2']), '-DNDEBUG', ...(mode === 'mt' ? ['-pthread'] : [])];
+// Resolves with the tool's stderr, so a step can show the warnings of a compile that succeeded.
 const run = (tool, values) => new Promise((success, failure) => {
   const child = spawn(python, [join(emscripten, `${tool}.py`), ...values], { env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let errors = '';
   child.stderr.on('data', b => { errors += b; });
   child.on('error', failure);
-  child.on('exit', code => code ? failure(new Error(`${tool} exited ${code}: ${errors.slice(-5000)}`)) : success());
+  child.on('exit', code => code ? failure(new Error(`${tool} exited ${code}: ${errors.slice(-5000)}`)) : success(errors));
 });
 await mkdir(join(prefix, 'lib/pkgconfig'), { recursive: true });
 await mkdir(join(prefix, 'include/webp'), { recursive: true });
 
 async function compile(name, base, files, includes = [], defines = []) {
-  const objectDir = join(work, `objects-${mode}`, name);
+  const objectDir = join(work, `objects-${mode}${labTag}`, name);
   await mkdir(objectDir, { recursive: true });
   const objects = [];
   // Flags, headers and toolchain changes invalidate the cache, not just the C file's timestamp.
@@ -79,16 +87,24 @@ if (mode === 'image') {
   const deflate = join(sources, 'libdeflate-1.24');
   const deflateFiles = (await readdir(join(deflate, 'lib'))).filter(f => f.endsWith('.c')).map(f => `lib/${f}`);
   await compile('deflate', deflate, deflateFiles, [deflate]);
-  const outputDir = join(root, 'codecs/image');
+  // --out <dir> builds somewhere else than the distributed codecs/image (a lab core next to the shipped one).
+  const outputDir = args.out ? resolve(args.out) : join(root, 'codecs/image');
   await mkdir(outputDir, { recursive: true });
   const exports = ['malloc', 'free', 'kw_result', 'kw_result_size', 'kw_clear_result', 'kw_webp',
     'kw_anim_new', 'kw_anim_add', 'kw_anim_finish', 'kw_anim_delete', 'kw_zlib', 'kw_sub', 'kw_filter', 'kw_png', 'kw_equal',
-    'kw_decoder_new', 'kw_decoder_info', 'kw_decoder_next', 'kw_decoder_delete'].map(n => `_${n}`);
-  await run('emcc', [...flags, `-I${join(webp, 'src')}`, `-I${deflate}`, join(root, 'scripts/codecs/image.c'),
+    'kw_decoder_new', 'kw_decoder_info', 'kw_decoder_next', 'kw_decoder_delete',
+    'kw_version', 'kw_allocated', 'kw_webp_defaults', 'kw_webp_ex', 'kw_anim_new_ex', 'kw_anim_add_ex', 'kw_diff_rect', 'kw_inflate', 'kw_resize',
+    'kw_steady', 'kw_zero_transparent', 'kw_planner_new', 'kw_planner_next', 'kw_planner_delete'].map(n => `_${n}`);
+  // The libwebp root is on the include path for the two internal headers image.c names (the alpha-plane filters).
+  const warnings = await run('emcc', [...flags, '-Wall', '-Wextra', `-I${join(webp, 'src')}`, `-I${webp}`, `-I${deflate}`, join(root, 'scripts/codecs/image.c'),
     `-L${join(prefix, 'lib')}`, '-lwebp', '-ldeflate', '-sMODULARIZE', '-sEXPORT_ES6', '-sEXPORT_NAME=createImageCore',
     '-sENVIRONMENT=worker', '-sFILESYSTEM=0', '-sALLOW_MEMORY_GROWTH', '-sINITIAL_MEMORY=16777216', '-sMAXIMUM_MEMORY=1073741824',
     `-sEXPORTED_FUNCTIONS=${JSON.stringify(exports)}`, '-o', join(outputDir, 'image-core.js')]);
-  console.log(`Image WASM: ${(await stat(join(outputDir, 'image-core.wasm'))).size} bytes`);
+  if (warnings.trim()) console.warn(warnings.trim());
+  // emcc writes the glue with the platform's line endings; the committed file and its manifest hash are LF.
+  const glue = join(outputDir, 'image-core.js');
+  await writeFile(glue, (await readFile(glue, 'utf8')).replaceAll('\r\n', '\n'));
+  console.log(`Image WASM: ${(await stat(join(outputDir, 'image-core.wasm'))).size} bytes (${outputDir})`);
 } else {
   const zlib = join(sources, 'zlib-1.3.1');
   await compile('z', zlib, ['adler32.c', 'compress.c', 'crc32.c', 'deflate.c', 'infback.c', 'inffast.c',
